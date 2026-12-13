@@ -1,0 +1,356 @@
+<title>Pardon</title>
+<meta name="claude:search" content="Pardon is a single-player card game against one to three computer opponents. You get rid of your hand, then your face-up cards, then your face-down cards, by beating the top card of the pile; 10 clears the pile, 2 and 3 are wild, 7 forces a lower card and 8 skips a player. It is a shedding game in the same family as Shithead or Palace, drawn with an illustrated art deck or a pixel deck on a dark blue table, with sound effects.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Young+Serif&display=swap">
+<style>
+/* Layout: one screen. A slim header on the page ground, then a single card table
+   that fills the rest: opponents along the top, deck and pile in the middle,
+   your own cards and the two action buttons at the bottom. */
+:root {
+  --page: #E7E8F0;
+  --ink: #1B1E33;
+  --ink-soft: #565B7A;
+  --panel: #FFFFFF;
+  --line: #C9CCDD;
+  --felt: #353E6E;
+  --felt-deep: #262D55;
+  --on-felt: #F1F2FB;
+  --on-felt-soft: #B4B9DA;
+  --felt-line: rgba(241, 242, 251, .22);
+  --accent: #F2A735;
+  --accent-ink: #2B1B00;
+  --shadow: rgba(10, 12, 30, .35);
+  --font-display: "Young Serif", Georgia, "Times New Roman", serif;
+  --font-ui: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* deck art, switched by data-deck on the root */
+  --atlas: url("assets/deck-art.webp");
+  --back: url("assets/back-art.png");
+  --ar: 0.7016;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #10111B; --ink: #ECEDF7; --ink-soft: #9EA3C2; --panel: #1C1E30; --line: #34385A;
+    --felt: #232A52; --felt-deep: #171C3C; --on-felt: #F1F2FB; --on-felt-soft: #A7ADD2;
+    --felt-line: rgba(241, 242, 251, .18); --accent: #F5B041; --accent-ink: #2B1B00;
+    --shadow: rgba(0, 0, 0, .55); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #10111B; --ink: #ECEDF7; --ink-soft: #9EA3C2; --panel: #1C1E30; --line: #34385A;
+  --felt: #232A52; --felt-deep: #171C3C; --on-felt: #F1F2FB; --on-felt-soft: #A7ADD2;
+  --felt-line: rgba(241, 242, 251, .18); --accent: #F5B041; --accent-ink: #2B1B00;
+  --shadow: rgba(0, 0, 0, .55); color-scheme: dark;
+}
+:root[data-deck="pixel"] {
+  --atlas: url("assets/deck-pixel.png");
+  --back: url("assets/back-pixel.png");
+  --ar: 0.6;
+}
+
+html, body { height: 100%; }
+* { box-sizing: border-box; }
+body {
+  background: var(--page); color: var(--ink);
+  font-family: var(--font-ui); font-size: 15px; line-height: 1.4;
+  display: flex; flex-direction: column; gap: 10px;
+  padding-block: 10px 12px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- header ---------- */
+.bar { display: flex; align-items: center; gap: 12px; flex: none; }
+.bar h1 { font-family: var(--font-display); font-weight: 400; font-size: 26px; line-height: 1; margin: 0; letter-spacing: .01em; }
+.bar-actions { margin-left: auto; display: flex; gap: 6px; }
+.ghost {
+  background: transparent; border: 1px solid var(--line); border-radius: 999px;
+  padding: 6px 13px; font-weight: 600; font-size: 13.5px;
+}
+.ghost:hover { background: var(--panel); }
+
+/* ---------- table ---------- */
+.table {
+  flex: 1 1 auto; min-height: 0;
+  background: radial-gradient(120% 90% at 50% 40%, var(--felt), var(--felt-deep));
+  color: var(--on-felt);
+  border-radius: 22px;
+  padding: 12px 12px 14px;
+  display: flex; flex-direction: column; gap: 8px;
+  --cw: 56px;
+  position: relative;
+  overflow: hidden;
+}
+
+/* a card: the slot takes part in layout, the face is what you see (and what animates) */
+.slot { position: relative; flex: 0 1 var(--cw); min-width: var(--minw, 10px); height: calc(var(--cw) / var(--ar)); }
+.slot:last-child { flex-shrink: 0; }
+.face {
+  position: absolute; left: 0; top: 0; width: var(--cw); height: 100%;
+  background-image: var(--atlas); background-repeat: no-repeat;
+  background-size: 1300% 400%;
+  background-position: calc(var(--c) * 100% / 12) calc(var(--r) * 100% / 3);
+  filter: drop-shadow(0 2px 3px var(--shadow));
+  will-change: transform; transform-origin: 0 0;
+}
+.slot.back .face { background-image: var(--back); background-size: 100% 100%; background-position: 0 0; }
+:root[data-deck="pixel"] .face { image-rendering: pixelated; }
+.slot.fly { z-index: 30; }
+.row { display: flex; justify-content: center; min-width: 0; gap: 2px; }
+
+/* opponents */
+.opps { display: flex; justify-content: center; gap: 8px; flex: none; }
+.opp {
+  --cw: clamp(22px, 6vw, 38px);
+  flex: 1 1 0; min-width: 0; max-width: 260px;
+  border: 1px solid var(--felt-line); border-radius: 14px;
+  padding: 7px 8px 9px;
+  display: flex; flex-direction: column; gap: 6px; align-items: center;
+  transition: border-color .2s, background-color .2s;
+}
+.opp.active { border-color: var(--accent); background: rgba(242, 167, 53, .1); }
+.opp-head { display: flex; gap: 8px; align-items: baseline; justify-content: center; width: 100%; white-space: nowrap; }
+.opp-name { font-weight: 700; }
+.opp-count { color: var(--on-felt-soft); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.opp .row { width: 100%; min-height: calc(var(--cw) / var(--ar)); }
+.stacks { display: flex; gap: calc(var(--cw) * .22); justify-content: center; }
+.stack {
+  display: grid; width: var(--cw); height: calc(var(--cw) / var(--ar));
+  border-radius: 6px; outline: 1px dashed var(--felt-line); outline-offset: -1px;
+  margin-top: calc(var(--cw) * .2);
+}
+.stack > .slot { grid-area: 1 / 1; flex: none; width: var(--cw); }
+.stack > .slot.up { top: -14%; }
+
+/* middle: deck, pile, burned */
+.mid {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; align-items: center; justify-content: center; gap: clamp(14px, 6vw, 44px);
+  --cw: clamp(56px, 15vw, 92px);
+}
+.spot { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+.spot-label { font-size: 12.5px; color: var(--on-felt-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.spot-label b { color: var(--on-felt); font-weight: 600; }
+.deck, .pile {
+  width: var(--cw); height: calc(var(--cw) / var(--ar)); position: relative; border-radius: 8px;
+}
+.deck { --cw: clamp(44px, 11.5vw, 70px); background: var(--back) center / 100% 100% no-repeat; filter: drop-shadow(2px 3px 0 var(--felt-deep)) drop-shadow(0 3px 4px var(--shadow)); }
+:root[data-deck="pixel"] .deck { image-rendering: pixelated; }
+.deck.empty { background: none; filter: none; outline: 1px dashed var(--felt-line); }
+.pile { outline: 1px dashed var(--felt-line); outline-offset: 4px; }
+.pile > .slot { position: absolute; inset: 0; width: var(--cw); transform: rotate(var(--rot, 0deg)) translate(var(--ox, 0px), var(--oy, 0px)); }
+.pile.burning > .slot { animation: burn .48s ease-in forwards; }
+@keyframes burn {
+  30% { filter: brightness(1.8) sepia(1) saturate(4) hue-rotate(-20deg); transform: rotate(var(--rot, 0deg)) scale(1.08); opacity: 1; }
+  100% { filter: brightness(.4) sepia(1) saturate(5); transform: rotate(var(--rot, 0deg)) translateY(-26px) scale(.6); opacity: 0; }
+}
+.burned-mark {
+  --cw: clamp(44px, 11.5vw, 70px);
+  width: var(--cw); height: calc(var(--cw) / var(--ar)); border-radius: 8px;
+  outline: 1px dashed var(--felt-line); display: grid; place-items: center;
+  font-family: var(--font-display); font-size: calc(var(--cw) * .38); color: var(--on-felt-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* status lines */
+.status { flex: none; text-align: center; min-height: 2.9em; display: flex; flex-direction: column; justify-content: center; }
+.log { color: var(--on-felt-soft); font-size: 13.5px; min-height: 1.4em; }
+.hint { font-weight: 600; min-height: 1.4em; }
+
+/* you */
+.me { flex: none; display: flex; flex-direction: column; gap: 6px; align-items: center; border-radius: 14px; }
+.me .stacks { --cw: clamp(38px, 10vw, 58px); }
+.me .stacks.pickable .slot { cursor: pointer; }
+.me .stacks.pickable .face { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 6px; }
+.hand {
+  --cw: clamp(54px, 15vw, 88px); --minw: 26px;
+  width: 100%; padding: 18px 4px 4px; overflow-x: auto; overflow-y: hidden;
+  justify-content: safe center; scrollbar-width: thin; gap: 5px;
+  min-height: calc(var(--cw) / var(--ar) + 22px);
+}
+.hand .slot { cursor: pointer; transition: top .12s ease-out; top: 0; }
+.hand .slot.sel { top: -14px; }
+.hand .slot.sel .face { outline: 3px solid var(--accent); outline-offset: -1px; border-radius: 7px; }
+.hand .slot.dim .face { filter: brightness(.6) saturate(.6); }
+@media (hover: hover) { .hand .slot:not(.sel):not(.dim):hover { top: -6px; } }
+.slot.shake .face { animation: shake .3s; }
+@keyframes shake { 25% { translate: -5px 0; } 50% { translate: 5px 0; } 75% { translate: -3px 0; } }
+
+.actions { display: flex; gap: 10px; justify-content: center; width: 100%; }
+.btn {
+  border-radius: 999px; padding: 10px 20px; font-weight: 700; font-size: 15px; min-width: 132px; white-space: nowrap;
+  border: 1px solid var(--felt-line); background: rgba(241, 242, 251, .08); color: var(--on-felt);
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn:not(:disabled):active { transform: translateY(1px); }
+
+/* ---------- dialogs ---------- */
+dialog {
+  border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--ink);
+  padding: 22px 22px 18px; width: min(540px, calc(100% - 32px)); max-height: calc(100% - 32px);
+}
+dialog::backdrop { background: rgba(10, 12, 30, .55); }
+dialog h2 { font-family: var(--font-display); font-weight: 400; font-size: 24px; margin: 0 0 10px; text-wrap: balance; }
+dialog h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-soft); margin: 16px 0 6px; }
+dialog p, dialog li { max-width: 62ch; }
+dialog ul { margin: 0; padding-left: 1.15em; display: flex; flex-direction: column; gap: 5px; }
+.rules-cards { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; }
+.rules-cards dt { font-family: var(--font-display); font-size: 20px; line-height: 1.15; min-width: 1.6em; }
+.rules-cards dd { margin: 0; }
+.dlg-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 18px; }
+.dlg-btn { border-radius: 999px; padding: 9px 18px; font-weight: 700; border: 1px solid var(--line); background: transparent; }
+.dlg-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+fieldset { border: 0; padding: 0; margin: 0; }
+legend { padding: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-soft); margin: 14px 0 6px; }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.seg span { display: block; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); font-weight: 600; }
+.seg input:checked + span { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note { color: var(--ink-soft); font-size: 13.5px; margin: 8px 0 0; }
+
+@media (max-width: 480px) {
+  .bar h1 { font-size: 22px; }
+  .ghost { padding: 5px 10px; font-size: 13px; }
+  .table { padding: 9px 8px 11px; border-radius: 18px; }
+  .opps { gap: 5px; }
+  .opp { padding: 6px 4px 7px; }
+  .opp-head { flex-direction: column; align-items: center; gap: 0; }
+  .btn { min-width: 0; flex: 1 1 0; max-width: 200px; padding: 10px 12px; }
+}
+@media (max-height: 640px) {
+  .status { min-height: 2.4em; }
+  .mid { --cw: clamp(48px, 12vw, 70px); }
+  .hand { --cw: clamp(48px, 13vw, 70px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hand .slot { transition: none; }
+  .pile.burning > .slot, .slot.shake .face { animation-duration: .01s; }
+}
+</style>
+
+<header class="bar">
+  <h1>Pardon</h1>
+  <div class="bar-actions">
+    <button class="ghost" id="btnRules" type="button">Rules</button>
+    <button class="ghost" id="btnSound" type="button" aria-pressed="true">Sound on</button>
+    <button class="ghost" id="btnNew" type="button">New game</button>
+  </div>
+</header>
+
+<main class="table" id="table">
+  <section class="opps" id="opps" aria-label="Opponents"></section>
+
+  <section class="mid" aria-label="Deck and pile">
+    <div class="spot">
+      <div class="deck" id="deck"></div>
+      <div class="spot-label">Deck <b id="deckCount">0</b></div>
+    </div>
+    <div class="spot">
+      <div class="pile" id="pile"></div>
+      <div class="spot-label" id="rule">Any card</div>
+    </div>
+    <div class="spot">
+      <div class="burned-mark" id="burned">0</div>
+      <div class="spot-label">Burned</div>
+    </div>
+  </section>
+
+  <div class="status" aria-live="polite">
+    <div class="log" id="log"></div>
+    <div class="hint" id="hint"></div>
+  </div>
+
+  <section class="me" id="me" aria-label="Your cards">
+    <div class="stacks" id="myStacks">
+      <div class="stack"></div><div class="stack"></div><div class="stack"></div>
+    </div>
+    <div class="row hand" id="hand"></div>
+    <div class="actions">
+      <button class="btn" id="btnPickup" type="button">Pick up</button>
+      <button class="btn primary" id="btnPlay" type="button">Play card</button>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlgRules" aria-labelledby="rulesTitle">
+  <h2 id="rulesTitle">How to play Pardon</h2>
+  <p>Be the first to get rid of every card: your hand, then your three face-up cards, then your three face-down cards.</p>
+  <h3>Your turn</h3>
+  <ul>
+    <li>Play a card higher than the top card of the pile. Order, low to high: 4 5 6 7 8 9 J Q K A.</li>
+    <li>You can play two or more cards of the same value together.</li>
+    <li>While the deck lasts, you draw back up to 4 cards after playing.</li>
+    <li>If you can't beat the pile, or don't want to, pick it all up. That ends your turn.</li>
+  </ul>
+  <h3>Special cards</h3>
+  <dl class="rules-cards">
+    <dt>10</dt><dd>Plays on anything. The pile is removed from the game and you play again.</dd>
+    <dt>2</dt><dd>Plays on anything. The next player may play any card.</dd>
+    <dt>3</dt><dd>Plays on anything and is see-through: the next player must beat the card under it.</dd>
+    <dt>7</dt><dd>The next player must play lower than 7 (or a 2, 3 or 10).</dd>
+    <dt>8</dt><dd>The next player is skipped.</dd>
+  </dl>
+  <p class="note">Four cards of the same value on top of the pile clear it like a 10.</p>
+  <h3>The end of the game</h3>
+  <ul>
+    <li>When the deck is gone and your hand is empty, you take your face-up cards into your hand.</li>
+    <li>When those are gone too, turn over your face-down cards one at a time without looking first. If the card can't be played, you pick up the pile with it.</li>
+  </ul>
+  <div class="dlg-actions">
+    <button class="dlg-btn primary" type="button" data-close>Got it</button>
+  </div>
+</dialog>
+
+<dialog id="dlgNew" aria-labelledby="newTitle">
+  <h2 id="newTitle">New game</h2>
+  <form id="formNew">
+    <fieldset>
+      <legend>Opponents</legend>
+      <div class="seg">
+        <label><input type="radio" name="opps" id="opps1" value="1"><span>1</span></label>
+        <label><input type="radio" name="opps" id="opps2" value="2"><span>2</span></label>
+        <label><input type="radio" name="opps" id="opps3" value="3"><span>3</span></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Difficulty</legend>
+      <div class="seg">
+        <label><input type="radio" name="level" id="lvEasy" value="easy"><span>Easy</span></label>
+        <label><input type="radio" name="level" id="lvNormal" value="normal"><span>Normal</span></label>
+        <label><input type="radio" name="level" id="lvHard" value="hard"><span>Hard</span></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Cards</legend>
+      <div class="seg">
+        <label><input type="radio" name="deck" id="dkArt" value="art"><span>Illustrated</span></label>
+        <label><input type="radio" name="deck" id="dkPixel" value="pixel"><span>Pixel</span></label>
+      </div>
+    </fieldset>
+    <p class="note" id="record"></p>
+    <div class="dlg-actions">
+      <button class="dlg-btn" type="button" data-close>Keep playing</button>
+      <button class="dlg-btn primary" type="submit">Start new game</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgEnd" aria-labelledby="endTitle">
+  <h2 id="endTitle"></h2>
+  <p id="endText"></p>
+  <div class="dlg-actions">
+    <button class="dlg-btn" type="button" id="btnEndSettings">Change settings</button>
+    <button class="dlg-btn primary" type="button" id="btnAgain">Play again</button>
+  </div>
+</dialog>
+
+<script src="engine.js"></script>
+<script src="ai.js"></script>
+<script src="sound.js"></script>
+<script src="ui.js"></script>
